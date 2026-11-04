@@ -16,12 +16,20 @@
 //   atividade nova. Sáb/dom: a semana útil acabou e a grade é a da próxima.
 // - O tempo escolhido em "Ajustar tempo de hoje" substitui a capacidade de hoje.
 // - O foco de módulo das Configurações vale para a semana inteira.
+// - Teoria nova: no máximo META_TEORIA_SEMANA conteúdos por semana (ritmo
+//   combinado: 3/semana → prioritários em ~9 meses, grade toda em ~15). O resto
+//   da capacidade fica para exercícios, questões e revisões.
 // ============================================================================
 import { AreaItem, DayCapacityConfig, OslerBlockRecord } from '../types';
 import { DIAS_SEMANA, chaveDiaSemanaBR, hojeBR, segundaDaSemanaBR, somarDiasBR } from './dateBR';
 import { buildWeeklyPlan, ContentPriority } from './priorityEngine';
+import { getContentState } from './contentState';
+import { isMedwayPriority } from './medwayPriorityEngine';
 
 export const WEEKDAY_KEYS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'];
+
+/** Conteúdos novos (teoria) por semana. */
+export const META_TEORIA_SEMANA = 3;
 
 /** Capacidade usada quando o dia não está configurado (1h36). */
 const DEFAULT_DAY_CAPACITY_MIN = 96;
@@ -72,7 +80,7 @@ const baseCapacity = (weekDays: readonly DayCapacityConfig[], key: string) =>
 
 function signatureOf(input: WeekScheduleInput): string {
   const caps = WEEKDAY_KEYS.map((k) => baseCapacity(input.weekDays, k)).join(',');
-  return `${caps}|${input.focoModulo ?? ''}|${input.todayMinutes ?? ''}`;
+  return `${caps}|${input.focoModulo ?? ''}|${input.todayMinutes ?? ''}|t${META_TEORIA_SEMANA}`;
 }
 
 /**
@@ -123,7 +131,8 @@ export function planWeekSchedule(
     input.oslerBlocks ?? [],
     input.paceFactor ?? 0,
     input.focoModulo,
-    kept.map((it) => it.cp.contentId)
+    kept.map((it) => it.cp.contentId),
+    Math.max(0, META_TEORIA_SEMANA - kept.filter((it) => it.cp.recommendedActivity === 'avanco').length)
   );
 
   const fresh: WeekScheduleItem[] = plan.flatMap((d) =>
@@ -137,4 +146,42 @@ export function planWeekSchedule(
   );
 
   return { week: segunda, signature, items: [...kept, ...fresh] };
+}
+
+/**
+ * Previsão da 1ª passada pela teoria no ritmo de META_TEORIA_SEMANA por semana,
+ * prioritários Medway primeiro. Conta os conteúdos ainda não iniciados.
+ */
+export function theoryForecast(
+  curriculum: readonly AreaItem[],
+  schedule: WeekSchedule | null | undefined,
+  hojeISO: string = hojeBR()
+) {
+  let prioritarios = 0;
+  let total = 0;
+  for (const area of curriculum)
+    for (const mod of area.modules)
+      for (const c of mod.contents) {
+        if (getContentState(c) !== 'nao_iniciado') continue;
+        total++;
+        if (isMedwayPriority(c.id)) prioritarios++;
+      }
+
+  const teoria = (schedule?.items ?? []).filter((it) => it.cp.recommendedActivity === 'avanco');
+  const { segunda } = weekReference(hojeISO);
+  // Semana em que termina: esta semana conta como a 1ª.
+  const fimEm = (restantes: number) => {
+    const semanas = Math.max(1, Math.ceil(restantes / META_TEORIA_SEMANA));
+    return { semanas, data: somarDiasBR(segunda, (semanas - 1) * 7 + 4) };
+  };
+
+  return {
+    meta: META_TEORIA_SEMANA,
+    semanaConcluidos: teoria.filter((it) => it.status === 'concluido').length,
+    semanaPlanejados: teoria.length,
+    prioritariosRestantes: prioritarios,
+    totalRestantes: total,
+    prioritariosFim: fimEm(prioritarios),
+    totalFim: fimEm(total),
+  };
 }

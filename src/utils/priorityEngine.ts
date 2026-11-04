@@ -230,7 +230,9 @@ export function buildWeeklyPlan(
   paceFactor = 0,
   focoModulo?: string,
   /** Conteúdos que já estão na semana (concluídos ou fixados) e não entram de novo. */
-  excludeContentIds: Iterable<string> = []
+  excludeContentIds: Iterable<string> = [],
+  /** Quantos conteúdos novos (teoria/avanço) ainda cabem na semana. */
+  maxNewTheory = Infinity
 ): WeekDayPlan[] {
   const ranked = rankContentsByPriority(hierarchy, oslerBlocks, paceFactor, focoModulo)
     .filter((c) => c.priorityScore > 0);
@@ -240,6 +242,11 @@ export function buildWeeklyPlan(
   }));
 
   const usedContentIds = new Set<string>(excludeContentIds);
+  let newTheoryLeft = maxNewTheory;
+  const allowed = (c: ContentPriority) => c.recommendedActivity !== 'avanco' || newTheoryLeft > 0;
+  const take = (c: ContentPriority) => {
+    if (c.recommendedActivity === 'avanco') newTheoryLeft--;
+  };
   const moduleCountWeek: Record<string, number> = {};
   // distribui em rodadas: em cada rodada, tenta pôr 1 atividade por dia.
   // Na escolha, entre os candidatos que cabem e respeitam variedade no dia,
@@ -253,6 +260,7 @@ export function buildWeeklyPlan(
       const viable = ranked.filter(
         (c) =>
           !usedContentIds.has(c.contentId) &&
+          allowed(c) &&
           day.usedMin + c.estimatedMinutes <= day.capacityMin &&
           !modsInDay.has(c.moduleName)
       );
@@ -268,6 +276,7 @@ export function buildWeeklyPlan(
       day.activities.push(candidate);
       day.usedMin += candidate.estimatedMinutes;
       usedContentIds.add(candidate.contentId);
+      take(candidate);
       moduleCountWeek[candidate.moduleName] = (moduleCountWeek[candidate.moduleName] ?? 0) + 1;
       progress = true;
     }
@@ -275,11 +284,12 @@ export function buildWeeklyPlan(
   // 2ª passada: preenche folgas mesmo repetindo módulo, se ainda couber
   for (const day of plan) {
     for (const c of ranked) {
-      if (usedContentIds.has(c.contentId)) continue;
+      if (usedContentIds.has(c.contentId) || !allowed(c)) continue;
       if (day.usedMin + c.estimatedMinutes > day.capacityMin) continue;
       day.activities.push(c);
       day.usedMin += c.estimatedMinutes;
       usedContentIds.add(c.contentId);
+      take(c);
     }
   }
   return plan;

@@ -26,8 +26,12 @@ import {
   DURATION_CALIBRATION_FACTORS,
 } from '../utils/planningEngine';
 
-import { WeekSchedule, WeekScheduleItem } from '../utils/weekPlan';
+import { WeekSchedule, WeekScheduleItem, theoryForecast } from '../utils/weekPlan';
 import { computePace } from '../utils/paceEngine';
+
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+// "agosto/2027" a partir de YYYY-MM-DD.
+const mesAno = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]}/${iso.slice(0, 4)}`;
 
 // DD/MM a partir de YYYY-MM-DD.
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -788,6 +792,47 @@ export const PlanejamentoView: React.FC<PlanejamentoViewProps> = ({
             </>
             )}
           </section>
+
+          {/* RITMO DE TEORIA: meta semanal e previsão da 1ª passada */}
+          {(() => {
+            const f = theoryForecast(curriculum ?? [], weekSchedule);
+            const meses = (sem: number) => Math.max(1, Math.round(sem / 4.33));
+            return (
+              <section className="bg-surface-container-lowest rounded-3xl p-5 border border-surface-container shadow-xs grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-secondary uppercase tracking-wide">
+                    <span className="material-symbols-outlined text-[1.1rem] text-primary">menu_book</span>
+                    Teoria nova esta semana
+                  </span>
+                  <p className="text-2xl font-black text-on-surface font-code-metric">
+                    {f.semanaConcluidos}/{f.meta}
+                    <span className="text-sm font-semibold text-secondary"> conteúdos</span>
+                  </p>
+                  <span className="text-xs text-secondary">
+                    Meta fixa de {f.meta} por semana, prioritários Medway primeiro.
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-bold text-secondary uppercase tracking-wide">★ Prioritários</span>
+                  <p className="text-lg font-black text-on-surface">
+                    {f.prioritariosRestantes ? mesAno(f.prioritariosFim.data) : 'Concluídos'}
+                  </p>
+                  <span className="text-xs text-secondary">
+                    {f.prioritariosRestantes} restantes · ~{f.prioritariosFim.semanas} semanas (~{meses(f.prioritariosFim.semanas)} meses)
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-bold text-secondary uppercase tracking-wide">Grade toda</span>
+                  <p className="text-lg font-black text-on-surface">
+                    {f.totalRestantes ? mesAno(f.totalFim.data) : 'Concluída'}
+                  </p>
+                  <span className="text-xs text-secondary">
+                    {f.totalRestantes} restantes · ~{f.totalFim.semanas} semanas (~{meses(f.totalFim.semanas)} meses)
+                  </span>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* BARRA DE CONTROLES em duas linhas:
               1) visão (seu plano / algoritmo) + filtros de categoria
