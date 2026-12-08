@@ -2,19 +2,33 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { hojeBR, somarDiasBR } from '../utils/dateBR';
 
 // Bloco "Constância" da tela Hoje (coluna da direita, abaixo do To do da faculdade).
-// Um quadradinho por dia do mês: a usuária toca para marcar que estudou naquele dia.
-// Navega entre os meses. Salvo no localStorage (chave synapsemed_*, então também vai para a nuvem).
+// Um quadradinho por dia do mês: a usuária toca para marcar o dia.
+// Três controles (Estudei, Meditação, Atividade física), escolhidos no seletor do topo.
+// Navega entre os meses. Salvo no localStorage (chaves synapsemed_*, então também vai para a nuvem).
 
-const STORAGE_KEY = 'synapsemed_dias_estudados';
+interface Habito {
+  id: string;
+  nome: string;
+  icone: string;
+  storageKey: string;
+  /** Cor do quadrado marcado (cores do tema do app). */
+  cheio: string;
+}
+
+const HABITOS: Habito[] = [
+  { id: 'estudei', nome: 'Estudei', icone: 'menu_book', storageKey: 'synapsemed_dias_estudados', cheio: 'bg-primary-fixed-dim' },
+  { id: 'meditacao', nome: 'Meditação', icone: 'self_improvement', storageKey: 'synapsemed_dias_meditacao', cheio: 'bg-tertiary-fixed-dim' },
+  { id: 'atividade', nome: 'Atividade física', icone: 'fitness_center', storageKey: 'synapsemed_dias_atividade_fisica', cheio: 'bg-tertiary' },
+];
 const LETRAS_DIAS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 const MESES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
-const loadDias = (): string[] => {
+const loadDias = (key: string): string[] => {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(parsed) ? parsed.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
   } catch {
     return [];
@@ -49,7 +63,12 @@ const maiorSequencia = (diasOrdenados: string[]): number => {
 };
 
 export const ConstanciaEstudos: React.FC = () => {
-  const [dias, setDias] = useState<string[]>(loadDias);
+  const [marcas, setMarcas] = useState<Record<string, string[]>>(() =>
+    Object.fromEntries(HABITOS.map((h) => [h.id, loadDias(h.storageKey)]))
+  );
+  const [habitoId, setHabitoId] = useState(HABITOS[0].id);
+  const habito = HABITOS.find((h) => h.id === habitoId) || HABITOS[0];
+  const dias = marcas[habito.id] || [];
   const hoje = hojeBR();
   const anoHoje = Number(hoje.slice(0, 4));
   const mesHoje = Number(hoje.slice(5, 7)) - 1;
@@ -57,11 +76,11 @@ export const ConstanciaEstudos: React.FC = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(dias));
+      for (const h of HABITOS) localStorage.setItem(h.storageKey, JSON.stringify(marcas[h.id] || []));
     } catch {
       /* armazenamento indisponível: segue só em memória */
     }
-  }, [dias]);
+  }, [marcas]);
 
   const conjunto = useMemo(() => new Set(dias), [dias]);
   const sequencia = sequenciaAtual(conjunto, hoje);
@@ -84,7 +103,10 @@ export const ConstanciaEstudos: React.FC = () => {
 
   const alternar = (dia: string) => {
     if (dia > hoje) return;
-    setDias((prev) => (prev.includes(dia) ? prev.filter((d) => d !== dia) : [...prev, dia]));
+    setMarcas((prev) => {
+      const lista = prev[habito.id] || [];
+      return { ...prev, [habito.id]: lista.includes(dia) ? lista.filter((d) => d !== dia) : [...lista, dia] };
+    });
   };
 
   return (
@@ -96,8 +118,32 @@ export const ConstanciaEstudos: React.FC = () => {
         </div>
         <div className="min-w-0">
           <h2 className="text-sm font-extrabold text-on-surface tracking-tight leading-tight">Constância</h2>
-          <p className="text-[0.6875rem] text-secondary leading-tight mt-0.5">Toque no dia em que estudou</p>
+          <p className="text-[0.6875rem] text-secondary leading-tight mt-0.5">Toque no dia para marcar</p>
         </div>
+      </div>
+
+      {/* Seletor: Estudei / Meditação / Atividade física */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-container-low border border-surface-container">
+        {HABITOS.map((h) => {
+          const ativo = h.id === habito.id;
+          return (
+            <button
+              key={h.id}
+              type="button"
+              onClick={() => setHabitoId(h.id)}
+              aria-pressed={ativo}
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 transition-colors ${
+                ativo ? 'bg-surface-container-lowest shadow-xs text-on-surface' : 'text-secondary hover:text-on-surface'
+              }`}
+            >
+              <span className="flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-sm ${h.cheio}`} />
+                <span className="material-symbols-outlined text-[1rem]">{h.icone}</span>
+              </span>
+              <span className="text-[0.625rem] font-bold leading-tight text-center">{h.nome}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Navegação do mês */}
@@ -162,11 +208,13 @@ export const ConstanciaEstudos: React.FC = () => {
                   type="button"
                   disabled={futuro}
                   onClick={() => alternar(dia)}
-                  title={futuro ? `${n}/${mes + 1}` : `${n}/${mes + 1} · ${marcado ? 'estudou (toque para desmarcar)' : 'toque para marcar'}`}
+                  title={futuro ? `${n}/${mes + 1}` : `${habito.nome} · ${n}/${mes + 1} · ${marcado ? 'feito (toque para desmarcar)' : 'toque para marcar'}`}
+                  aria-label={`${habito.nome} ${n}/${mes + 1}`}
                   aria-pressed={marcado}
+                  data-dia={dia}
                   className={`w-full aspect-square rounded-md transition-all ${
                     marcado
-                      ? 'bg-primary-fixed-dim hover:brightness-95'
+                      ? `${habito.cheio} hover:brightness-95`
                       : futuro
                       ? 'bg-surface-container-low/60 border border-surface-container cursor-default'
                       : 'bg-surface-container-low border border-surface-container hover:bg-surface-container-high'
